@@ -13,12 +13,12 @@ jobs:
       BOOST_ROOT: ${{ github.workspace }}/deps/boost
     steps:
       - name: Checkout librime
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: rime/librime
 
       - name: Checkout last commit
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           path: plugins/predict
           submodules: recursive
