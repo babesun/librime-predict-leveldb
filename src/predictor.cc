@@ -53,6 +53,7 @@ void Predictor::OnAbort(Context* ctx) {
   predict_engine_->Clear();
   iteration_counter_ = 0;
   has_last_timed_commit_ = false;  // 清除时间戳记录
+  last_processed_commit_node_ = nullptr;
   if (ctx->IsComposing()) {
     self_updating_ = true;
     ctx->Clear();
@@ -78,6 +79,7 @@ ProcessResult Predictor::ProcessKeyEvent(const KeyEvent& key_event) {
     predict_engine_->Clear();
     iteration_counter_ = 0;
     has_last_timed_commit_ = false;  // 清除时间戳记录
+    last_processed_commit_node_ = nullptr;
     auto* ctx = engine_->context();
     if (!ctx->composition().empty() &&
         ctx->composition().back().HasTag("prediction")) {
@@ -113,21 +115,51 @@ void Predictor::OnDelete(Context* ctx) {
   }
   auto current_hilited = selected_candidate->text();
   predict_engine_->UpdatePredict(last_commit.text, current_hilited, true);
+  // Clear() already fires update_notifier(); calling it again here made the
+  // same commit be processed twice. Refresh the remaining predictions
+  // explicitly, since OnContextUpdate intentionally ignores duplicate updates
+  // of an already-processed commit.
+  self_updating_ = true;
   ctx->Clear();
-  ctx->update_notifier()(ctx);
+  self_updating_ = false;
+  PredictAndUpdate(ctx, last_commit.text);
 }
 
 void Predictor::OnContextUpdate(Context* ctx) {
-  if (self_updating_ || !predict_engine_ || !ctx ||
-      !ctx->composition().empty() || !ctx->get_option("prediction") ||
-      last_action_ == kDelete) {
+  if (self_updating_ || !predict_engine_ || !ctx) {
+    return;
+  }
+  if (!ctx->get_option("prediction")) {
+    // Forget the pending commit so that re-enabling prediction later does not
+    // link two unrelated commits together.
+    last_processed_commit_node_ = nullptr;
+    has_last_timed_commit_ = false;
+    return;
+  }
+  if (!ctx->composition().empty() || last_action_ == kDelete) {
     return;
   }
   if (ctx->commit_history().empty()) {
+    // Commit history was cleared (e.g. by Return), so the tracked node is no
+    // longer valid and there is no previous commit to relate to.
+    last_processed_commit_node_ = nullptr;
+    has_last_timed_commit_ = false;
     PredictAndUpdate(ctx, "$");
     return;
   }
-  auto last_commit = ctx->commit_history().back();
+
+  auto& last_commit = ctx->commit_history().back();
+  // A single commit can trigger several context updates (Context::Clear()
+  // already fires update_notifier, and some components notify again). Only
+  // process each commit record once; otherwise the commit would be learned as
+  // its own successor, e.g. "的" -> "的". The node address is stable because
+  // CommitHistory is a std::list and the newest record is never removed.
+  const void* commit_node = &last_commit;
+  if (commit_node == last_processed_commit_node_) {
+    return;
+  }
+  last_processed_commit_node_ = commit_node;
+
   if (last_commit.type == "punct" || last_commit.type == "raw" ||
       last_commit.type == "thru") {
     predict_engine_->Clear();
@@ -135,6 +167,11 @@ void Predictor::OnContextUpdate(Context* ctx) {
     // 清除时间戳记录
     has_last_timed_commit_ = false;
     return;
+  }
+
+  if (last_commit.type != "prediction") {
+    // A fresh (non-prediction) commit ends the previous prediction chain.
+    iteration_counter_ = 0;
   }
 
   if (legacy_mode_) {
