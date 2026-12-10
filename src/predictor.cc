@@ -103,6 +103,14 @@ void Predictor::OnDelete(Context* ctx) {
   if (!predict_engine_ || !ctx || !ctx->get_option("prediction")) {
     return;
   }
+  // Only prediction candidates belong to this plugin. Forgetting a normal
+  // dictionary candidate must be left to the dictionary/memory components;
+  // clearing the composition here would make them delete the wrong entry
+  // (and would break the user's ongoing composition).
+  if (ctx->composition().empty() ||
+      !ctx->composition().back().HasTag("prediction")) {
+    return;
+  }
   if (ctx->commit_history().empty()) {
     predict_engine_->Clear();
     iteration_counter_ = 0;
