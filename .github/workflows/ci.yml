@@ -9,6 +9,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-24.04
+    env:
+      BOOST_ROOT: ${{ github.workspace }}/deps/boost
     steps:
       - name: Checkout librime
         uses: actions/checkout@v4
