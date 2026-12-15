@@ -61,6 +61,11 @@ class Predictor : public Processor {
   bool self_updating_ = false;
   int iteration_counter_ = 0;  // times has been predicted
 
+  // Identity of the last commit record we already processed. A single commit
+  // can trigger several context updates; without this guard the same commit
+  // would be learned as its own successor (e.g. "的" -> "的").
+  const void* last_processed_commit_node_ = nullptr;
+
   // 用于判断提交时间相关性的成员
   TimedCommitRecord last_timed_commit_;  // 上一次带时间戳的提交记录
   bool has_last_timed_commit_ = false;  // 是否有有效的上一次提交记录
